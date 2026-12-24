@@ -10,7 +10,26 @@ A KPI dashboard for your team: every metric you track on one page, with targets 
 - A dashboard of metric cards: latest value, change since the previous value, target status and a sparkline. Each metric has a page with its full chart, history table and a form to record a value.
 - Managed Postgres with Drizzle migrations that run once per deploy.
 - An agent API: push one value, push many in one call, or read a metric with its history, using your own floo key or an app API key. The OpenAPI document is generated from the same validators the app uses.
-- Safe retries: a value sent again for the same metric and `recordedAt` replaces the old one, so a scheduled push never double counts.
+- Reuse the metric key and `recordedAt` on retries. The last write for that instant replaces the value and source. A stale retry can overwrite a correction. Omitting `recordedAt` uses the server time.
+
+## Test a late reading on local Postgres
+
+From a clean clone on macOS or Linux, run as a regular user with Node.js 24 and the PostgreSQL 17 server tools on `PATH`.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+scripts/test-postgres
+```
+
+The [test](tests/history.postgres.test.ts) writes order counts at 09:00 and 09:10, then fills in 09:05. Two retries of the same instant keep one point. Correcting 104 to 105 changes the previous reading. A batch with an unknown metric returns 404 and leaves the saved history intact.
+
+```text
+PASS: 3 readings after restart, latest 112, previous 105
+```
+
+The script calls the API handlers with a synthetic identity, restarts a disposable local Postgres database, reapplies migrations and reads the rows back. It needs no Floo account or hosted database. It skips the gateway and scheduler.
+
+Ask your agent to extend the check: “Replay the old 09:05 value after the correction. Show which write wins and how you would keep an older source version from replacing a newer one.”
 
 ## Deploy with your agent
 
